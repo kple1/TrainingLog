@@ -149,6 +149,8 @@ def list_children(block_id: str) -> list[dict]:
 
 
 DATE_TITLE_RE = None
+MONTH_HEADING_RE = re.compile(r"(\d{4})\s*년\s*(\d{1,2})\s*월")
+MONTH_BLOCK_TYPES = {"toggle", "heading_1", "heading_2", "heading_3"}
 
 
 def _date_title_re():
@@ -175,14 +177,36 @@ def parse_daily_title(title: str) -> tuple[date, str] | None:
     return parsed_date, remainder
 
 
-def find_daily_page(parent_id: str, target_date: date) -> tuple[str, str] | None:
-    for block in list_children(parent_id):
+def find_daily_child(blocks: list[dict], target_date: date) -> tuple[str, str] | None:
+    for block in blocks:
         if block["type"] != "child_page":
             continue
         title = block["child_page"]["title"]
         parsed = parse_daily_title(title)
         if parsed and parsed[0] == target_date:
             return block["id"], parsed[1]
+    return None
+
+
+def find_daily_page(parent_id: str, target_date: date) -> tuple[str, str] | None:
+    blocks = list_children(parent_id)
+    direct_match = find_daily_child(blocks, target_date)
+    if direct_match:
+        return direct_match
+
+    for block in blocks:
+        block_type = block["type"]
+        if block_type not in MONTH_BLOCK_TYPES or not block.get("has_children"):
+            continue
+
+        heading = "".join(part["plain_text"] for part in block[block_type]["rich_text"])
+        month = MONTH_HEADING_RE.fullmatch(heading.strip())
+        if not month or (int(month[1]), int(month[2])) != (target_date.year, target_date.month):
+            continue
+
+        match = find_daily_child(list_children(block["id"]), target_date)
+        if match:
+            return match
     return None
 
 
